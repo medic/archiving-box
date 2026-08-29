@@ -31,6 +31,14 @@ early; re-run the same CSV to resume.
 CI (`.github/workflows/test.yml`) type-checks and runs the e2e suite on every push to `main` and
 every pull request. On failure the CHT container logs are attached to the run as an artifact.
 
+The CHT images are pulled once and stored in the GitHub Actions cache, keyed on the compose files,
+so later runs load them from cache instead of `public.ecr.aws` (which rate-limits anonymous pulls
+per IP — and GitHub runners share IPs). The cache is refreshed only when the compose files change,
+e.g. on a CHT version bump; GitHub evicts caches unused for 7 days, after which the next run pulls
+again. For cold pulls to be reliable, add `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` repository
+secrets: the workflow then logs in to ECR Public, which has a much higher pull quota. Without them
+it falls back to anonymous, one-image-at-a-time pulls with backoff.
+
 ```sh
 npm run typecheck  # tsc --noEmit
 npm run build      # compiles to dist/

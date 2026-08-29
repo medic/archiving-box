@@ -14,7 +14,9 @@ jobs:
   e2e:
     name: Type-check and e2e
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 60 # a cold image pull under rate limiting can take most of an hour
+    env:
+      HAS_AWS_CREDENTIALS: ${{ secrets.AWS_ACCESS_KEY_ID != '' }}
 
     steps:
       - uses: actions/checkout@v4
@@ -29,23 +31,71 @@ jobs:
       - name: Type-check
         run: npm run typecheck
 
-      # Pulled separately so a registry rate limit (public.ecr.aws throttles anonymous pulls)
-      # fails fast here with a clear message rather than inside the test hooks.
-      - name: Pull CHT images
+      - name: List CHT images
+        id: images
         run: |
-          for attempt in 1 2 3 4 5; do
-            if docker compose -p archiving-box-e2e \
-                --env-file test/e2e/cht-docker/e2e.env \
-                -f test/e2e/cht-docker/cht-couchdb.yml \
-                -f test/e2e/cht-docker/cht-core.yml \
-                -f test/e2e/cht-docker/e2e-override.yml \
-                pull --quiet; then
-              exit 0
-            fi
-            echo "pull failed (attempt $attempt), retrying in $((attempt * 30))s..."
-            sleep $((attempt * 30))
+          images=$(docker compose -p archiving-box-e2e \
+            --env-file test/e2e/cht-docker/e2e.env \
+            -f test/e2e/cht-docker/cht-couchdb.yml \
+            -f test/e2e/cht-docker/cht-core.yml \
+            -f test/e2e/cht-docker/e2e-override.yml \
+            config --images | sort -u | tr '\n' ' ')
+          echo "list=$images" >> "$GITHUB_OUTPUT"
+          echo "Images: $images"
+
+      # public.ecr.aws throttles anonymous pulls per source IP, and GitHub runners share IPs, so
+      # the images are cached between runs and only pulled when the compose files change.
+      - name: Restore cached CHT images
+        id: image-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/cht-images.tar
+          key: cht-images-${{ hashFiles('test/e2e/cht-docker/*.yml') }}
+
+      - name: Load cached CHT images
+        if: steps.image-cache.outputs.cache-hit == 'true'
+        run: docker load -i ~/cht-images.tar
+
+      # Authenticated pulls get a far higher quota. Only runs when the repo has AWS credentials
+      # configured (AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY secrets); otherwise pulls stay anonymous.
+      - name: Configure AWS credentials for ECR Public
+        if: steps.image-cache.outputs.cache-hit != 'true' && env.HAS_AWS_CREDENTIALS == 'true'
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: us-east-1
+
+      - name: Log in to ECR Public
+        if: steps.image-cache.outputs.cache-hit != 'true' && env.HAS_AWS_CREDENTIALS == 'true'
+        uses: aws-actions/amazon-ecr-login@v2
+        with:
+          registry-type: public
+
+      # One image at a time — a parallel pull of all six is the burst that trips the rate limit.
+      - name: Pull CHT images
+        if: steps.image-cache.outputs.cache-hit != 'true'
+        run: |
+          max_attempts=10
+          for image in ${{ steps.images.outputs.list }}; do
+            for attempt in $(seq 1 $max_attempts); do
+              if docker pull --quiet "$image"; then
+                break
+              fi
+              if [ "$attempt" = "$max_attempts" ]; then
+                echo "::error::giving up on $image after $attempt attempts"
+                exit 1
+              fi
+              # 15s, 60s, 135s, 240s, then capped at 5 minutes
+              delay=$((attempt * attempt * 15)); [ "$delay" -gt 300 ] && delay=300
+              echo "pull of $image failed (attempt $attempt/$max_attempts), retrying in ${delay}s..."
+              sleep "$delay"
+            done
           done
-          exit 1
+
+      - name: Save CHT images to cache
+        if: steps.image-cache.outputs.cache-hit != 'true'
+        run: docker save -o ~/cht-images.tar ${{ steps.images.outputs.list }}
 
       - name: Run e2e tests
         # KEEP_CHT leaves the containers up on failure so their logs can be collected below;
