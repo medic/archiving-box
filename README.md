@@ -28,8 +28,8 @@ early; re-run the same CSV to resume.
 
 ## Development
 
-CI (`.github/workflows/test.yml`) type-checks and runs the e2e suite on every push to `main` and
-every pull request. On failure the CHT container logs are attached to the run as an artifact.
+CI (`.github/workflows/test.yml`) runs two jobs in parallel on every push to `main` and every pull
+request: type-check + unit tests, and the e2e suite. On failure the CHT container logs are attached to the run as an artifact.
 
 The CHT images are pulled once and stored in the GitHub Actions cache, keyed on the compose files,
 so later runs load them from cache instead of `public.ecr.aws` (which rate-limits anonymous pulls
@@ -42,8 +42,17 @@ it falls back to anonymous, one-image-at-a-time pulls with backoff.
 ```sh
 npm run typecheck  # tsc --noEmit
 npm run build      # compiles to dist/
+npm run test:unit  # unit tests (mocha + sinon, no docker)
 npm run test:e2e   # end-to-end tests against a local CHT (see below)
+npm test           # both
 ```
+
+### Unit tests
+
+`test/unit/` covers CSV parsing and batching, environment parsing, the `_purge` request
+(`purgeFn`) against a stubbed `PouchDB.fetch`, and `archiveBatch` against fake databases injected
+through `initDbs(createDb)` — including audit de-duplication, conflict leaves, and the 100-doc
+`_purge` chunking that CouchDB enforces.
 
 ### End-to-end tests
 

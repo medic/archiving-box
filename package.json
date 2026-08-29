@@ -5,7 +5,8 @@
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc --noEmit -p tsconfig.json",
-    "test": "npm run test:e2e",
+    "test": "npm run test:unit && npm run test:e2e",
+    "test:unit": "mocha --config .mocharc.unit.json",
     "test:e2e": "mocha --config .mocharc.e2e.json"
   },
   "repository": {
@@ -22,8 +23,7 @@
   "dependencies": {
     "pouchdb-adapter-http": "^9.0.0",
     "pouchdb-core": "^9.0.0",
-    "pouchdb-mapreduce": "^9.0.0",
-    "undici": "^7.29.0"
+    "pouchdb-mapreduce": "^9.0.0"
   },
   "devDependencies": {
     "@tsconfig/node22": "^22.0.6",
@@ -33,9 +33,12 @@
     "@types/pouchdb-adapter-http": "^6.1.6",
     "@types/pouchdb-core": "^7.0.15",
     "@types/pouchdb-mapreduce": "^6.1.10",
+    "@types/sinon": "^22.0.0",
     "chai": "^4.5.0",
     "mocha": "^11.8.0",
+    "sinon": "^22.1.0",
     "tsx": "^4.23.12",
-    "typescript": "^5.9.3"
+    "typescript": "^5.9.3",
+    "undici": "^7.29.0"
   }
 }

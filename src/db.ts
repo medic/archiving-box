@@ -3,7 +3,6 @@ import httpAdapter from 'pouchdb-adapter-http';
 import mapReduce from 'pouchdb-mapreduce';
 import * as environment from './environment';
 import { Buffer } from 'node:buffer';
-import * as undici from 'undici';
 
 PouchDB.plugin(httpAdapter);
 PouchDB.plugin(mapReduce);
@@ -22,108 +21,82 @@ export let medicSentinel: PouchDB.Database;
 export let medicArchive: PouchDB.Database;
 export let audit: PouchDB.Database;
 
-/**
- * Creates the database handles. Must be called after `setEnvironment`, and before any of the
- * exported databases are used — they are `undefined` until then.
- */
-export const initDbs = (): void => {
+const createRemoteDb = (name:string): PouchDB.Database => {
   if (!environment.serverUrl) {
     throw new Error('initDbs called before setEnvironment');
   }
-  const getDb = (name:string) => new PouchDB(environment.serverUrl.toString() + name, { fetch: fetchFn });
-
-  medic = getDb('medic');
-  medicSentinel = getDb('medic-sentinel');
-  medicArchive = getDb('medic-archive');
-  audit = getDb('medic-audit');
+  return new PouchDB(environment.serverUrl.toString() + name, { fetch: fetchFn });
 };
 
-const getResponseBody = async (response:Response) => {
-  const contentType = response.headers.get(CONTENT_TYPE);
-  const receiveJson = contentType?.startsWith(JSON_HEADER_VALUE);
-  const content = receiveJson ? await response.json() : await response.text();
-
-  try {
-    return JSON.parse(content);
-  } catch {
-    return content;
-  }
+/**
+ * Creates the database handles. Must be called after `setEnvironment`, and before any of the
+ * exported databases are used — they are `undefined` until then.
+ * @param {(name: string) => PouchDB.Database} [createDb] - builds the handle for a database name;
+ *   defaults to a remote PouchDB on the configured instance. Tests pass fakes here.
+ */
+export const initDbs = (createDb: (name:string) => PouchDB.Database = createRemoteDb): void => {
+  medic = createDb('medic');
+  medicSentinel = createDb('medic-sentinel');
+  medicArchive = createDb('medic-archive');
+  audit = createDb('medic-audit');
 };
 
-class HttpError extends Error {
-  status: number | undefined;
-  statusCode:number;
-  body:string;
-  headers:Record<string, string>;
-  ok:boolean;
+export class HttpError extends Error {
+  status: number;
+  statusCode: number;
+  body: unknown;
+  headers: Headers;
+  ok: boolean;
 
-  constructor(err:string, response:Record<string, any>) {
-    super(err);
+  constructor(response: Response, body: unknown) {
+    super(`${response.status} - ${typeof body === 'string' ? body : JSON.stringify(body)}`);
     this.status = response.status;
     this.statusCode = response.status;
-    this.body = response.body;
+    this.body = body;
     this.headers = response.headers;
     this.ok = response.ok;
   }
 }
 
+export type PurgeDoc = { _id: string; _revs: string[] };
+export type PurgeResult = { purge_seq: string | null; purged: Record<string, string[]> };
+
 /**
  * Permanently removes docs from a database via CouchDB's `_purge` endpoint.
  * @param {PouchDB.Database} db - the database to purge from
- * @param {Array<{ _id: string, _revs: string[] }>} docs - every doc must carry `_revs`:
- *   the list of leaf revisions to purge
- * @returns {Promise<{ purge_seq: string|null, purged: Object.<string, string[]> }>} the CouchDB
- *   `_purge` response, mapping each doc id to the revisions actually purged
+ * @param {PurgeDoc[]} docs - every doc must carry `_revs`: the list of leaf revisions to purge
+ * @returns {Promise<PurgeResult>} the CouchDB `_purge` response, mapping each doc id to the
+ *   revisions actually purged
+ * @throws {HttpError} when CouchDB does not answer with a 2xx
  */
-export const purgeFn = async (db: PouchDB.Database, docs:Record<string, any>): Promise<{ purge_seq: string | null; purged: { [s: string]: string[]; }; }> => {
-  const purgePayload = Object.fromEntries(docs.map((doc:Record<string, any>) => [ doc._id, doc._revs ]));
-
-  const requestOptions:Record<string, any> = {
-    method: 'POST',
-    body: purgePayload,
-    headers: new Headers(),
-  };
-  const purgeUrl = new URL(db.name);
-  purgeUrl.pathname = `${purgeUrl.pathname.replace(/\/$/, '')}/_purge`;
-  setRequestAuth(purgeUrl.toString(), requestOptions);
-  setRequestOptions(requestOptions);
-
-  const response = await fetchFn(requestOptions.uri, requestOptions);
-  const responseObj = {
-    ...response,
-    body: await getResponseBody(response),
-    status: response.status,
-    ok: response.ok,
-    headers: response.headers,
-    streamed: true,
-  };
-
-  if (response.ok || (response.status > 300 && response.status < 399)) {
-    return responseObj.body;
-  }
-
-  throw new HttpError(`${response.status} - ${JSON.stringify(responseObj.body)}`, responseObj);
-};
-
-const setRequestAuth = (uri:string, options:Record<string, any>) => {
-  const url = new URL(uri);
-  const auth = { username: url.username, password: url.password };
+export const purgeFn = async (db: PouchDB.Database, docs: PurgeDoc[]): Promise<PurgeResult> => {
+  // fetch refuses urls with embedded credentials, so they travel as a basic auth header instead
+  const url = new URL(db.name);
+  const auth = Buffer.from(`${url.username}:${url.password}`).toString('base64');
   url.username = '';
   url.password = '';
-  options.uri = url.toString();
+  url.pathname = `${url.pathname.replace(/\/$/, '')}/_purge`;
 
-  const basicAuth = Buffer.from(`${auth.username}:${auth.password}`, 'utf8').toString('base64');
-  options.headers.set('authorization', `Basic ${basicAuth}`);
-};
-
-const setRequestOptions = (options:Record<string, any>) => {
-  options.headers = options.headers || new Headers();
-  options.headers.set(CONTENT_TYPE, JSON_HEADER_VALUE);
-  options.body && (options.body = JSON.stringify(options.body));
-
-  options.dispatcher = new undici.Agent({
-    headersTimeout: 0,
-    connectTimeout: 0,
-    bodyTimeout: 0
+  const response = await fetch(url, {
+    method: 'POST',
+    headers: {
+      authorization: `Basic ${auth}`,
+      [CONTENT_TYPE]: JSON_HEADER_VALUE,
+      'x-medic-service': 'archiving',
+    },
+    body: JSON.stringify(Object.fromEntries(docs.map(doc => [doc._id, doc._revs]))),
   });
+
+  const text = await response.text();
+  let body: unknown = text;
+  try {
+    body = JSON.parse(text);
+  } catch {
+    // not JSON — keep the raw text
+  }
+
+  if (!response.ok) {
+    throw new HttpError(response, body);
+  }
+  return body as PurgeResult;
 };

@@ -1,4 +1,4 @@
-import { medic as medicDb, audit as auditDb, medicArchive as archiveDb, medicSentinel as sentinelDb, purgeFn} from './db';
+import { medic as medicDb, audit as auditDb, medicArchive as archiveDb, medicSentinel as sentinelDb, purgeFn, PurgeDoc } from './db';
 
 const FETCH_BATCH_SIZE = 100;
 // CouchDB rejects a _purge request naming more docs than `[purge] max_document_id_number`
@@ -152,19 +152,19 @@ const purgeDocs = async (database: PouchDB.Database<{}>, ids: any[]): Promise<vo
     return;
   }
   const result = await database.bulkGet({ docs: ids.map(id => ({ id })) });
-  const toPurge = result
+  const toPurge: PurgeDoc[] = result
     .results
     .map(({ id, docs }: {id: string, docs: Record<string, any>}) => ({
       _id: id,
-      _revs: docs.map((leaf:Record<string, any>) => leaf.ok?._rev).filter(Boolean),
+      _revs: docs.map((leaf:Record<string, any>) => leaf.ok?._rev).filter(Boolean) as string[],
     }))
-    .filter((doc: Record<string, any>) => doc._revs.length);
+    .filter(doc => doc._revs.length);
   if (!toPurge.length) {
     console.info(`  purge: no docs found in ${dbLabel(database)}, nothing to purge`);
     return;
   }
 
-  const revCount = toPurge.reduce((sum: number, doc: Record<string, any>) => sum + doc._revs.length, 0);
+  const revCount = toPurge.reduce((sum, doc) => sum + doc._revs.length, 0);
   const requests = Math.ceil(toPurge.length / PURGE_BATCH_SIZE);
   console.info(`  purge: removing ${toPurge.length} docs (${revCount} revisions) from ${dbLabel(database)}` +
     (requests > 1 ? ` in ${requests} requests...` : '...'));
