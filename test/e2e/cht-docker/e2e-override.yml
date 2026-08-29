@@ -1,0 +1,4 @@
+# Overrides for the e2e run: back CouchDB with a named volume (declared here so that
+# `docker compose down -v` removes it) instead of the default ./srv bind mount.
+volumes:
+  cht-e2e-couchdb-data:

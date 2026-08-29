@@ -1,0 +1,7 @@
+{
+  "require": ["tsx/cjs", "test/e2e/hooks.ts"],
+  "spec": ["test/e2e/**/*.spec.ts"],
+  "timeout": 180000,
+  "slow": 30000,
+  "exit": true
+}
