@@ -27,7 +27,7 @@ jobs:
       - run: npm ci
 
       - name: Type-check
-        run: npx tsc --noEmit -p tsconfig.json
+        run: npm run typecheck
 
       # Pulled separately so a registry rate limit (public.ecr.aws throttles anonymous pulls)
       # fails fast here with a clear message rather than inside the test hooks.

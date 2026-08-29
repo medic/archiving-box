@@ -4,6 +4,7 @@
   "main": "index.ts",
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "npm run test:e2e",
     "test:e2e": "mocha --config .mocharc.e2e.json"
   },
@@ -34,6 +35,7 @@
     "@types/pouchdb-mapreduce": "^6.1.10",
     "chai": "^4.5.0",
     "mocha": "^11.8.0",
-    "tsx": "^4.23.12"
+    "tsx": "^4.23.12",
+    "typescript": "^5.9.3"
   }
 }

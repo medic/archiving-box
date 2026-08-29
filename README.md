@@ -32,7 +32,8 @@ CI (`.github/workflows/test.yml`) type-checks and runs the e2e suite on every pu
 every pull request. On failure the CHT container logs are attached to the run as an artifact.
 
 ```sh
-npm run build      # type-checks and compiles to dist/
+npm run typecheck  # tsc --noEmit
+npm run build      # compiles to dist/
 npm run test:e2e   # end-to-end tests against a local CHT (see below)
 ```
 
