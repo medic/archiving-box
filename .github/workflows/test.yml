@@ -44,6 +44,12 @@ jobs:
 
       - run: npm ci
 
+      # CouchDB (and haproxy) need far more open files/processes than the runner's defaults allow.
+      # Same composite action cht-core's CI uses; it raises the limits and restarts the Docker
+      # daemon so containers inherit them — hence it runs before any image is loaded or started.
+      - name: Raise system ulimits for CouchDB
+        uses: medic/cht-core/.github/actions/bump-system-ulimit@476c97b0427e75ebdc1745afb5c73da0574f963a
+
       - name: List CHT images
         id: images
         run: |

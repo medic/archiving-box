@@ -77,7 +77,10 @@ stop) seeding instead waits for sentinel to catch up, which takes tens of minute
 Seeded contacts also carry a `patient_id`/`place_id` so the default shortcode transition leaves them
 alone.
 
-Requirements: Docker with the compose plugin, and ports `10080`/`10443` free. The first run pulls
+Requirements: Docker with the compose plugin, and ports `10080`/`10443` free. CouchDB needs a high
+open-files limit; on GitHub runners CI raises it with cht-core's `bump-system-ulimit` action before
+starting the containers. If CouchDB fails locally with `emfile`/"too many open files", raise
+`nofile` in Docker's `default-ulimits` (see that action for the values). The first run pulls
 ~1 GB of images from `public.ecr.aws`, which rate-limits anonymous pulls — the harness retries with
 backoff, but if it keeps failing, `docker pull` the images listed in the compose files manually.
 
