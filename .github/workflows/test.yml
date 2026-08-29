@@ -1,0 +1,73 @@
+name: Tests
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+# a newer push to the same branch/PR supersedes the run in progress
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  e2e:
+    name: Type-check and e2e
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - name: Type-check
+        run: npx tsc --noEmit -p tsconfig.json
+
+      # Pulled separately so a registry rate limit (public.ecr.aws throttles anonymous pulls)
+      # fails fast here with a clear message rather than inside the test hooks.
+      - name: Pull CHT images
+        run: |
+          for attempt in 1 2 3 4 5; do
+            if docker compose -p archiving-box-e2e \
+                --env-file test/e2e/cht-docker/e2e.env \
+                -f test/e2e/cht-docker/cht-couchdb.yml \
+                -f test/e2e/cht-docker/cht-core.yml \
+                -f test/e2e/cht-docker/e2e-override.yml \
+                pull --quiet; then
+              exit 0
+            fi
+            echo "pull failed (attempt $attempt), retrying in $((attempt * 30))s..."
+            sleep $((attempt * 30))
+          done
+          exit 1
+
+      - name: Run e2e tests
+        # KEEP_CHT leaves the containers up on failure so their logs can be collected below;
+        # the runner is discarded afterwards anyway.
+        env:
+          KEEP_CHT: '1'
+        run: npm run test:e2e
+
+      - name: Collect CHT logs
+        if: failure()
+        run: |
+          mkdir -p cht-logs
+          for c in $(docker ps -a --filter name=archiving-box-e2e --format '{{.Names}}'); do
+            docker logs "$c" > "cht-logs/$c.log" 2>&1 || true
+          done
+          ls -la cht-logs
+
+      - name: Upload CHT logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: cht-logs
+          path: cht-logs/
+          retention-days: 7
+          if-no-files-found: ignore

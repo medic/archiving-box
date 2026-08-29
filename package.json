@@ -1,0 +1,39 @@
+{
+  "name": "archiving-box",
+  "version": "1.0.0",
+  "main": "index.ts",
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "test": "npm run test:e2e",
+    "test:e2e": "mocha --config .mocharc.e2e.json"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/medic/archiving-box.git"
+  },
+  "author": "Diana Barsan",
+  "license": "AGPL-3.0-only",
+  "bugs": {
+    "url": "https://github.com/medic/archiving-box/issues"
+  },
+  "homepage": "https://github.com/medic/archiving-box#readme",
+  "description": "",
+  "dependencies": {
+    "pouchdb-adapter-http": "^9.0.0",
+    "pouchdb-core": "^9.0.0",
+    "pouchdb-mapreduce": "^9.0.0",
+    "undici": "^7.29.0"
+  },
+  "devDependencies": {
+    "@tsconfig/node22": "^22.0.6",
+    "@types/chai": "^4.3.20",
+    "@types/mocha": "^10.0.10",
+    "@types/node": "^26.4.0",
+    "@types/pouchdb-adapter-http": "^6.1.6",
+    "@types/pouchdb-core": "^7.0.15",
+    "@types/pouchdb-mapreduce": "^6.1.10",
+    "chai": "^4.5.0",
+    "mocha": "^11.8.0",
+    "tsx": "^4.23.12"
+  }
+}
